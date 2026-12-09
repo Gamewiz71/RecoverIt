@@ -1,8 +1,9 @@
-name: Build RecoverIt APK
+name: Build RecoverIt 3.0 APK
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [recoverit-v3]
+    paths: [RecoverIt-3.0-source.zip]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -10,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify and extract version 3.0 source
+        run: |
+          echo '91b8bb256f39589fe92024064b62818cc67d5a31e24a73df6256618b8b78b7b4  RecoverIt-3.0-source.zip' | sha256sum -c -
+          mkdir -p build-v3
+          unzip -q RecoverIt-3.0-source.zip -d build-v3
+          grep -F "versionName '3.0'" build-v3/app/build.gradle
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,20 +27,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: bash tests/run.sh
-      - run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk RecoverIt-2.0.apk
+      - name: Test recovery engine
+        working-directory: build-v3
+        run: bash tests/run.sh
+      - name: Compile and lint Android APK
+        working-directory: build-v3
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - run: cp build-v3/app/build/outputs/apk/debug/app-debug.apk RecoverIt-3.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: RecoverIt-2.0
-          path: RecoverIt-2.0.apk
-      - name: Publish installable APK
-        if: github.ref == 'refs/heads/main'
+          name: RecoverIt-3.0
+          path: RecoverIt-3.0.apk
+      - name: Publish experimental APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v2.0 >/dev/null 2>&1; then
-            gh release upload v2.0 RecoverIt-2.0.apk --clobber
+          if gh release view v3.0 >/dev/null 2>&1; then
+            gh release upload v3.0 RecoverIt-3.0.apk --clobber
           else
-            gh release create v2.0 RecoverIt-2.0.apk --target "$GITHUB_SHA" --title "RecoverIt 2.0" --notes "Ad-free Android recovery app. Debug-signed APK for testing; not yet device-tested."
+            gh release create v3.0 RecoverIt-3.0.apk --target "$GITHUB_SHA" --title "RecoverIt 3.0 experimental" --prerelease --notes "Debug-signed test APK. USB and device testing still required."
           fi
