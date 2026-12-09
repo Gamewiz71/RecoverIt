@@ -2,7 +2,7 @@ name: Build RecoverIt 3.0 APK
 on:
   push:
     branches: [recoverit-v3]
-    paths: [RecoverIt-3.0-source.zip]
+    paths: [RecoverIt-3.0-source.zip, .github/workflows/android.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,6 +17,23 @@ jobs:
           mkdir -p build-v3
           unzip -q RecoverIt-3.0-source.zip -d build-v3
           grep -F "versionName '3.0'" build-v3/app/build.gradle
+      - name: Apply USB receiver compatibility fix
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("build-v3")
+          p = root / "app/src/main/java/com/recoverit/app/MainActivity.java"
+          s = p.read_text()
+          old = "if(Build.VERSION.SDK_INT>=33)registerReceiver(usbReceiver,usbFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(usbReceiver,usbFilter);"
+          new = "androidx.core.content.ContextCompat.registerReceiver(this,usbReceiver,usbFilter,androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          p = root / "app/build.gradle"
+          p.write_text(p.read_text() + "\ndependencies { implementation 'androidx.core:core:1.13.1' }\n")
+          p = root / "gradle.properties"
+          with p.open("a") as f:
+              f.write("\nandroid.useAndroidX=true\n")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
