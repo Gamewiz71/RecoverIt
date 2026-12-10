@@ -2,7 +2,7 @@ name: Build permanently signed RecoverIt APK
 on:
   push:
     branches: [recoverit-signed]
-    paths: [RecoverIt-3.1-source.zip, .github/workflows/android.yml]
+    paths: [RecoverIt-3.2-source.zip, .github/workflows/android.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,19 +19,12 @@ jobs:
             echo "::error::Add the RECOVERIT_SIGNING repository secret before building."
             exit 1
           fi
-      - name: Verify source and set version
+      - name: Verify source and version
         run: |
-          echo '0610d19bff9db38f1c10746dbc6237581552b5a4336918dacad217db8a558cdd  RecoverIt-3.1-source.zip' | sha256sum -c -
+          echo '4fa861006332fed6cbe9f212e0354f9bc386469ee57b3ee229cae038f3c55fae  RecoverIt-3.2-source.zip' | sha256sum -c -
           mkdir -p build-release
-          unzip -q RecoverIt-3.1-source.zip -d build-release
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("build-release/app/build.gradle")
-          s = p.read_text()
-          old = "versionCode 4; versionName '3.1'"
-          assert s.count(old) == 1
-          p.write_text(s.replace(old, "versionCode 5; versionName '3.1.1'"))
-          PY
+          unzip -q RecoverIt-3.2-source.zip -d build-release
+          grep -F "versionCode 6; versionName '3.2'" build-release/app/build.gradle
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -66,8 +59,8 @@ jobs:
               ks.chmod(0o600)
               aligned = pathlib.Path(directory) / "aligned.apk"
               subprocess.run([str(tools/"zipalign"), "-P", "16", "-f", "4", str(apk), str(aligned)], check=True)
-              subprocess.run([str(tools/"apksigner"), "sign", "--ks", str(ks), "--ks-type", "PKCS12", "--ks-key-alias", "recoverit", "--ks-pass", "env:RECOVERIT_KS_PASSWORD", "--key-pass", "env:RECOVERIT_KS_PASSWORD", "--out", "RecoverIt-3.1.1.apk", str(aligned)], env=env, check=True)
-          result = subprocess.check_output([str(tools/"apksigner"), "verify", "--verbose", "--print-certs", "RecoverIt-3.1.1.apk"], text=True)
+              subprocess.run([str(tools/"apksigner"), "sign", "--ks", str(ks), "--ks-type", "PKCS12", "--ks-key-alias", "recoverit", "--ks-pass", "env:RECOVERIT_KS_PASSWORD", "--key-pass", "env:RECOVERIT_KS_PASSWORD", "--out", "RecoverIt-3.2.apk", str(aligned)], env=env, check=True)
+          result = subprocess.check_output([str(tools/"apksigner"), "verify", "--verbose", "--print-certs", "RecoverIt-3.2.apk"], text=True)
           digests = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", result)
           if [x.lower() for x in digests] != [expected]:
               raise SystemExit("Signing certificate mismatch; refusing to publish.")
@@ -75,14 +68,14 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: RecoverIt-3.1.1
-          path: RecoverIt-3.1.1.apk
+          name: RecoverIt-3.2
+          path: RecoverIt-3.2.apk
       - name: Publish signed APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v3.1.1 >/dev/null 2>&1; then
+          if gh release view v3.2 >/dev/null 2>&1; then
             echo "::error::Release already exists; refusing to overwrite published APK."
             exit 1
           fi
-          gh release create v3.1.1 RecoverIt-3.1.1.apk --target "$GITHUB_SHA" --title "RecoverIt 3.1.1" --prerelease --notes "First permanently signed release. Earlier debug-signed installations may need one final uninstall. Physical-device testing pending."
+          gh release create v3.2 RecoverIt-3.2.apk --target "$GITHUB_SHA" --title "RecoverIt 3.2" --prerelease --notes "Redesigned Scan and Results screens, gallery-first interface, adaptive spacing. Same permanent signing certificate as 3.1.1. Physical-device testing pending."
