@@ -2,7 +2,7 @@ name: Build permanently signed RecoverIt APK
 on:
   push:
     branches: [recoverit-signed]
-    paths: [RecoverIt-3.2-source.zip, .github/workflows/android.yml]
+    paths: [RecoverIt-3.3-source.zip, .github/workflows/android.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,10 +21,10 @@ jobs:
           fi
       - name: Verify source and version
         run: |
-          echo '4fa861006332fed6cbe9f212e0354f9bc386469ee57b3ee229cae038f3c55fae  RecoverIt-3.2-source.zip' | sha256sum -c -
+          echo '7a3d7f20bbaa0e57106612d05ed5035ebd4893a95d25fa257bf42c70527ef540  RecoverIt-3.3-source.zip' | sha256sum -c -
           mkdir -p build-release
-          unzip -q RecoverIt-3.2-source.zip -d build-release
-          grep -F "versionCode 6; versionName '3.2'" build-release/app/build.gradle
+          unzip -q RecoverIt-3.3-source.zip -d build-release
+          grep -F "versionCode 7; versionName '3.3'" build-release/app/build.gradle
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -59,8 +59,8 @@ jobs:
               ks.chmod(0o600)
               aligned = pathlib.Path(directory) / "aligned.apk"
               subprocess.run([str(tools/"zipalign"), "-P", "16", "-f", "4", str(apk), str(aligned)], check=True)
-              subprocess.run([str(tools/"apksigner"), "sign", "--ks", str(ks), "--ks-type", "PKCS12", "--ks-key-alias", "recoverit", "--ks-pass", "env:RECOVERIT_KS_PASSWORD", "--key-pass", "env:RECOVERIT_KS_PASSWORD", "--out", "RecoverIt-3.2.apk", str(aligned)], env=env, check=True)
-          result = subprocess.check_output([str(tools/"apksigner"), "verify", "--verbose", "--print-certs", "RecoverIt-3.2.apk"], text=True)
+              subprocess.run([str(tools/"apksigner"), "sign", "--ks", str(ks), "--ks-type", "PKCS12", "--ks-key-alias", "recoverit", "--ks-pass", "env:RECOVERIT_KS_PASSWORD", "--key-pass", "env:RECOVERIT_KS_PASSWORD", "--out", "RecoverIt-3.3.apk", str(aligned)], env=env, check=True)
+          result = subprocess.check_output([str(tools/"apksigner"), "verify", "--verbose", "--print-certs", "RecoverIt-3.3.apk"], text=True)
           digests = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", result)
           if [x.lower() for x in digests] != [expected]:
               raise SystemExit("Signing certificate mismatch; refusing to publish.")
@@ -68,14 +68,14 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: RecoverIt-3.2
-          path: RecoverIt-3.2.apk
+          name: RecoverIt-3.3
+          path: RecoverIt-3.3.apk
       - name: Publish signed APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v3.2 >/dev/null 2>&1; then
+          if gh release view v3.3 >/dev/null 2>&1; then
             echo "::error::Release already exists; refusing to overwrite published APK."
             exit 1
           fi
-          gh release create v3.2 RecoverIt-3.2.apk --target "$GITHUB_SHA" --title "RecoverIt 3.2" --prerelease --notes "Redesigned Scan and Results screens, gallery-first interface, adaptive spacing. Same permanent signing certificate as 3.1.1. Physical-device testing pending."
+          gh release create v3.3 RecoverIt-3.3.apk --target "$GITHUB_SHA" --title "RecoverIt 3.3" --prerelease --notes "Automatic shared-storage phone scan, prioritized accessible caches and embedded files, improved duplicate detection. Same permanent signing certificate as 3.1.1. Physical-device testing pending."
