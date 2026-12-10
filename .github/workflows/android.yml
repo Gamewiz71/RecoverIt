@@ -1,8 +1,8 @@
-name: Build RecoverIt 3.1 APK
+name: Build permanently signed RecoverIt APK
 on:
   push:
-    branches: [recoverit-v31]
-    paths: [RecoverIt-3.1-source.zip]
+    branches: [recoverit-signed]
+    paths: [RecoverIt-3.1-source.zip, .github/workflows/android.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -11,12 +11,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and extract version 3.1 source
+      - name: Require permanent signing secret
+        env:
+          RECOVERIT_SIGNING: ${{ secrets.RECOVERIT_SIGNING }}
+        run: |
+          if [ -z "$RECOVERIT_SIGNING" ]; then
+            echo "::error::Add the RECOVERIT_SIGNING repository secret before building."
+            exit 1
+          fi
+      - name: Verify source and set version
         run: |
           echo '0610d19bff9db38f1c10746dbc6237581552b5a4336918dacad217db8a558cdd  RecoverIt-3.1-source.zip' | sha256sum -c -
-          mkdir -p build-v31
-          unzip -q RecoverIt-3.1-source.zip -d build-v31
-          grep -F "versionName '3.1'" build-v31/app/build.gradle
+          mkdir -p build-release
+          unzip -q RecoverIt-3.1-source.zip -d build-release
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build-release/app/build.gradle")
+          s = p.read_text()
+          old = "versionCode 4; versionName '3.1'"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "versionCode 5; versionName '3.1.1'"))
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,22 +43,46 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Test recovery engine
-        working-directory: build-v31
+        working-directory: build-release
         run: bash tests/run.sh
-      - name: Compile and lint Android APK
-        working-directory: build-v31
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - run: cp build-v31/app/build/outputs/apk/debug/app-debug.apk RecoverIt-3.1.apk
+      - name: Compile and lint release
+        working-directory: build-release
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Sign and verify release
+        env:
+          RECOVERIT_SIGNING: ${{ secrets.RECOVERIT_SIGNING }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib, re, subprocess, tempfile
+          data = json.loads(os.environ.pop("RECOVERIT_SIGNING"))
+          password = data["password"]
+          env = dict(os.environ, RECOVERIT_KS_PASSWORD=password)
+          tools = pathlib.Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0"
+          apk = pathlib.Path("build-release/app/build/outputs/apk/release/app-release-unsigned.apk")
+          expected = "f61a9bd0de5da1474d969d367e7fdf28b3084695c6f7823a7864db18c3e47089"
+          with tempfile.TemporaryDirectory() as directory:
+              ks = pathlib.Path(directory) / "release.p12"
+              ks.write_bytes(base64.b64decode(data["keystore_b64"], validate=True))
+              ks.chmod(0o600)
+              aligned = pathlib.Path(directory) / "aligned.apk"
+              subprocess.run([str(tools/"zipalign"), "-P", "16", "-f", "4", str(apk), str(aligned)], check=True)
+              subprocess.run([str(tools/"apksigner"), "sign", "--ks", str(ks), "--ks-type", "PKCS12", "--ks-key-alias", "recoverit", "--ks-pass", "env:RECOVERIT_KS_PASSWORD", "--key-pass", "env:RECOVERIT_KS_PASSWORD", "--out", "RecoverIt-3.1.1.apk", str(aligned)], env=env, check=True)
+          result = subprocess.check_output([str(tools/"apksigner"), "verify", "--verbose", "--print-certs", "RecoverIt-3.1.1.apk"], text=True)
+          digests = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", result)
+          if [x.lower() for x in digests] != [expected]:
+              raise SystemExit("Signing certificate mismatch; refusing to publish.")
+          print("Permanent signing certificate verified: " + expected)
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: RecoverIt-3.1
-          path: RecoverIt-3.1.apk
-      - name: Publish experimental APK
+          name: RecoverIt-3.1.1
+          path: RecoverIt-3.1.1.apk
+      - name: Publish signed APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v3.1 >/dev/null 2>&1; then
-            gh release upload v3.1 RecoverIt-3.1.apk --clobber
-          else
-            gh release create v3.1 RecoverIt-3.1.apk --target "$GITHUB_SHA" --title "RecoverIt 3.1 experimental" --prerelease --notes "Gallery-first UI. Debug-signed; physical-device and USB tests still required."
+          if gh release view v3.1.1 >/dev/null 2>&1; then
+            echo "::error::Release already exists; refusing to overwrite published APK."
+            exit 1
           fi
+          gh release create v3.1.1 RecoverIt-3.1.1.apk --target "$GITHUB_SHA" --title "RecoverIt 3.1.1" --prerelease --notes "First permanently signed release. Earlier debug-signed installations may need one final uninstall. Physical-device testing pending."
