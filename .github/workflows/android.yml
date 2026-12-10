@@ -1,8 +1,8 @@
-name: Build RecoverIt 3.0 APK
+name: Build RecoverIt 3.1 APK
 on:
   push:
-    branches: [recoverit-v3]
-    paths: [RecoverIt-3.0-source.zip, .github/workflows/android.yml]
+    branches: [recoverit-v31]
+    paths: [RecoverIt-3.1-source.zip]
   workflow_dispatch:
 permissions:
   contents: write
@@ -11,29 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and extract version 3.0 source
+      - name: Verify and extract version 3.1 source
         run: |
-          echo '91b8bb256f39589fe92024064b62818cc67d5a31e24a73df6256618b8b78b7b4  RecoverIt-3.0-source.zip' | sha256sum -c -
-          mkdir -p build-v3
-          unzip -q RecoverIt-3.0-source.zip -d build-v3
-          grep -F "versionName '3.0'" build-v3/app/build.gradle
-      - name: Apply USB receiver compatibility fix
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path("build-v3")
-          p = root / "app/src/main/java/com/recoverit/app/MainActivity.java"
-          s = p.read_text()
-          old = "if(Build.VERSION.SDK_INT>=33)registerReceiver(usbReceiver,usbFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(usbReceiver,usbFilter);"
-          new = "androidx.core.content.ContextCompat.registerReceiver(this,usbReceiver,usbFilter,androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);"
-          assert s.count(old) == 1
-          p.write_text(s.replace(old, new))
-          p = root / "app/build.gradle"
-          p.write_text(p.read_text() + "\ndependencies { implementation 'androidx.core:core:1.13.1' }\n")
-          p = root / "gradle.properties"
-          with p.open("a") as f:
-              f.write("\nandroid.useAndroidX=true\n")
-          PY
+          echo '0610d19bff9db38f1c10746dbc6237581552b5a4336918dacad217db8a558cdd  RecoverIt-3.1-source.zip' | sha256sum -c -
+          mkdir -p build-v31
+          unzip -q RecoverIt-3.1-source.zip -d build-v31
+          grep -F "versionName '3.1'" build-v31/app/build.gradle
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,22 +28,22 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Test recovery engine
-        working-directory: build-v3
+        working-directory: build-v31
         run: bash tests/run.sh
       - name: Compile and lint Android APK
-        working-directory: build-v3
+        working-directory: build-v31
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - run: cp build-v3/app/build/outputs/apk/debug/app-debug.apk RecoverIt-3.0.apk
+      - run: cp build-v31/app/build/outputs/apk/debug/app-debug.apk RecoverIt-3.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: RecoverIt-3.0
-          path: RecoverIt-3.0.apk
+          name: RecoverIt-3.1
+          path: RecoverIt-3.1.apk
       - name: Publish experimental APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v3.0 >/dev/null 2>&1; then
-            gh release upload v3.0 RecoverIt-3.0.apk --clobber
+          if gh release view v3.1 >/dev/null 2>&1; then
+            gh release upload v3.1 RecoverIt-3.1.apk --clobber
           else
-            gh release create v3.0 RecoverIt-3.0.apk --target "$GITHUB_SHA" --title "RecoverIt 3.0 experimental" --prerelease --notes "Debug-signed test APK. USB and device testing still required."
+            gh release create v3.1 RecoverIt-3.1.apk --target "$GITHUB_SHA" --title "RecoverIt 3.1 experimental" --prerelease --notes "Gallery-first UI. Debug-signed; physical-device and USB tests still required."
           fi
